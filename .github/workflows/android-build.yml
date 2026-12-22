@@ -61,7 +61,7 @@ jobs:
               lines = path.read_text().splitlines()
               selected = []
               for index, line in enumerate(lines):
-                  if 'error:' in line or ' Error:' in line or 'What went wrong' in line or 'Execution failed' in line:
+                  if 'error:' in line or ' Error:' in line or line.startswith('e: file') or 'What went wrong' in line or 'Execution failed' in line:
                       selected.extend(lines[max(0,index-1):index+7])
               text = '\n'.join(selected or lines[-50:])[:12000]
               text = text.replace('%','%25').replace('\r','%0D').replace('\n','%0A')
