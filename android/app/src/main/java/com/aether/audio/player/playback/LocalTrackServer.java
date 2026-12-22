@@ -37,7 +37,9 @@ public final class LocalTrackServer {
 
     private final TrackStore trackStore;
     private final String token;
-    private final ExecutorService connections = Executors.newFixedThreadPool(2);
+    // Imports are serialized by the JS bridge as well. One connection worker
+    // avoids keeping two socket buffers and threads alive on low-RAM phones.
+    private final ExecutorService connections = Executors.newSingleThreadExecutor();
     private ServerSocket serverSocket;
     private volatile boolean running;
 

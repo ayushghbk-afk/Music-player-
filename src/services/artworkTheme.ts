@@ -61,35 +61,91 @@ export function useArtworkTheme(
   useEffect(() => {
     if (!enabled) return;
     let cancelled = false;
-    const existing = cache.get(source);
+    let bitmap: ImageBitmap | null = null;
+    let fallbackImage: HTMLImageElement | null = null;
+    let cancelFallback: (() => void) | null = null;
+    // Do not use a multi-megabyte data URL as a Map key. Asset URLs are
+    // cacheable; embedded covers are decoded only for the active track.
+    const cacheKey = source.startsWith("data:image/") ? null : source;
+    const existing = cacheKey ? cache.get(cacheKey) : undefined;
     if (existing) {
       setAccent(existing);
       return;
     }
-    const image = new Image();
-    image.onload = () => {
-      if (cancelled) return;
+
+    const extract = async () => {
       try {
+        if (typeof createImageBitmap === "function") {
+          try {
+            const response = await fetch(source);
+            if (!response.ok) throw new Error("Artwork unavailable");
+            const blob = await response.blob();
+            if (cancelled) return;
+            bitmap = await createImageBitmap(blob, {
+              resizeWidth: 32,
+              resizeHeight: 32,
+              resizeQuality: "low",
+            } as ImageBitmapOptions);
+          } catch {
+            // SVG and older WebViews may not support bitmap resizing. The
+            // Image fallback below keeps the existing theme behavior.
+            bitmap = null;
+          }
+        }
+        if (cancelled) {
+          bitmap?.close();
+          return;
+        }
+        if (!bitmap) {
+          fallbackImage = new Image();
+          await new Promise<void>((resolve, reject) => {
+            cancelFallback = () => {
+              cancelFallback = null;
+              resolve();
+            };
+            fallbackImage!.onload = () => {
+              cancelFallback = null;
+              resolve();
+            };
+            fallbackImage!.onerror = () => {
+              cancelFallback = null;
+              reject(new Error("Artwork decode failed"));
+            };
+            fallbackImage!.src = source;
+          });
+        }
+        if (cancelled) {
+          bitmap?.close();
+          return;
+        }
         const canvas = document.createElement("canvas");
         canvas.width = canvas.height = 32;
         const context = canvas.getContext("2d", { willReadFrequently: true });
         if (!context) return;
-        context.drawImage(image, 0, 0, 32, 32);
+        context.drawImage(bitmap || fallbackImage!, 0, 0, 32, 32);
         const color = artworkAccent(context.getImageData(0, 0, 32, 32).data);
-        if (cache.size >= 32) cache.delete(cache.keys().next().value!);
-        cache.set(source, color);
-        setAccent(color);
+        if (cacheKey) {
+          if (cache.size >= 16) cache.delete(cache.keys().next().value!);
+          cache.set(cacheKey, color);
+        }
+        if (!cancelled) setAccent(color);
       } catch {
-        setAccent("#e5a68c");
+        if (!cancelled) setAccent("#e5a68c");
+      } finally {
+        cancelFallback = null;
+        bitmap?.close();
+        bitmap = null;
+        if (fallbackImage) fallbackImage.onload = fallbackImage.onerror = null;
       }
     };
-    image.onerror = () => {
-      if (!cancelled) setAccent("#e5a68c");
-    };
-    image.src = source;
+    void extract();
     return () => {
       cancelled = true;
-      image.onload = image.onerror = null;
+      cancelFallback?.();
+      cancelFallback = null;
+      bitmap?.close();
+      bitmap = null;
+      if (fallbackImage) fallbackImage.onload = fallbackImage.onerror = null;
     };
   }, [source, enabled]);
   if (!enabled) return undefined;

@@ -56,7 +56,7 @@ npm start          # production Express server
 - Songs/search/sort, resolution-based Hi-Res Vault, albums, playlist CRUD, favorites and library-only tag editing including lyrics and track number.
 - Five synthesized 25-second stereo **24-bit/96 kHz PCM WAV** demos generated with `OfflineAudioContext`. These are synthesized demonstrations, not recordings, DSD files, or proof of the device's output resolution.
 - Web HTMLAudioElement with preamp, ten EQ bands, bass/treble shelving, stereo matrix, analyser and master gain; native-only ExoPlayer routing on Android with no WebView playback fallback.
-- Native MediaSessionService, notification transport, audio focus, noisy-device pause, wake mode, persisted UI resume position and a native queue. Service remains alive when a playing task is removed.
+- Native MediaSessionService, notification transport, audio focus, noisy-device pause, wake mode, persisted UI resume position and a native queue for small libraries. Larger libraries use bounded single-track native playback. Service remains alive when a playing task is removed.
 - New native `AetherDspProcessor` with ten biquads, preamp, bass/treble shelves and stereo width in Media3's PCM audio sink. **Android Java is not compiled or device-tested in this environment.** Its DSP output is PCM16, not bit-perfect hi-res output.
 - Themes, desktop sidebar, mobile navigation, fullscreen player and five web visualizer styles.
 - Validated metadata-only `.aetherjson` export/restore, favorites/ID dedupe, settings/EQ restore and browser storage estimates. Audio must be imported separately on a second device.
@@ -95,6 +95,11 @@ Expected output **after a successful build**:
 
 `android/app/build/outputs/apk/debug/app-debug.apk`
 
+Low-RAM hardening includes paged MediaStore scans, incremental worker hashing,
+bounded ExoPlayer buffers, WebView cache trimming and bounded native queues.
+See [ANDROID_APP.md](ANDROID_APP.md#low-memory-playback-behavior) for the
+playback flow and the remaining physical-device verification requirements.
+
 **A debug APK was successfully compiled, linted, and signature-verified in GitHub Actions** ([verified run](https://github.com/ayushghbk-afk/Music-player-/actions/runs/41317759218)). Download the `aether-debug-apk` artifact from that run and extract `app-debug.apk`. The sandbox itself still has no Java/Android SDK, so native compilation runs on GitHub’s provisioned runner, not locally. This is a debug-signed test build, not a production release.
 
 The GitHub Actions workflow pins Ubuntu 22.04, Node 22, Java 21 and SDK 36, runs lint/tests, compiles debug + Android lint, verifies the APK signature, and uploads `aether-debug-apk`. It uses the runner’s installed SDK manager rather than the failing third-party SDK bootstrap. API-27-only navigation attributes live in `values-v27`, preserving minSdk 24.
@@ -129,10 +134,10 @@ The keystore is decoded into runner temp storage, removed in an always-run clean
 3. Native analyser data is not bridged; Android visualizers are idle, not measurements of native DSP output.
 4. Native PCM16 DSP can clip with aggressive positive gains and can click when rebuilding coefficients; lower preamp until a limiter and smoothed coefficient transitions are implemented.
 5. A restored metadata record may have no audio. Re-import the identical source file to relink its hash ID. Browser codec support, including ALAC/AAC, varies.
-6. Tag editing changes IndexedDB records, not embedded source-file tags. Import parsing/hash creation can allocate a full-file buffer; the importer rejects files over 1 GB but smaller large files may still exhaust mobile memory.
+6. Tag editing changes IndexedDB records, not embedded source-file tags. SHA-256 import hashing now uses bounded worker slices; unusual metadata/artwork parsing can still allocate memory on very large or malformed files, and the importer rejects files over 1 GB.
 7. Browser storage can be evicted. Request persistence/back up metadata and retain original audio; browser storage statistics exclude native private audio.
 8. Hardware back closes import/tag/EQ/fullscreen and returns to Songs, but is not a full multi-view navigation stack; the small playback settings popover is not yet included.
-9. Native queue refresh currently takes effect fully on the next selected track. OEM background policies, Bluetooth devices, task-removal behavior, release shrinking and signing need real-device tests.
+9. Native queue refresh currently takes effect fully on the next selected track. Libraries above 128 tracks use single-track native playback with app-driven next/previous while the WebView is alive. OEM background policies, Bluetooth devices, task-removal behavior, release shrinking and signing need real-device tests.
 10. Model access requires server deployment/configuration; shared-IP rate limits and distributed deployments require a persistent shared limiter and authentication/budget controls.
 
 See the required feature-by-feature strengths/risks report in `FEATURE_REPORT.md`.

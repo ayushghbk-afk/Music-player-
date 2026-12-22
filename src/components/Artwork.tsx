@@ -28,6 +28,7 @@ export function Artwork({
       src={artworkFor(track)}
       alt={track ? `${track.album} artwork` : "Aether landscape artwork"}
       loading="lazy"
+      decoding="async"
     />
   );
 }

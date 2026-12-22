@@ -1032,6 +1032,10 @@ select option {
   background: #7c9d8b;
   border-radius: 50%;
 }
+.show-more-tracks {
+  display: block;
+  margin: 16px auto 24px;
+}
 .empty-library {
   padding: 50px 20px;
   text-align: center;

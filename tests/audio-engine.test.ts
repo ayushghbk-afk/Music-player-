@@ -18,7 +18,7 @@ Object.defineProperty(globalThis, "navigator", {
   configurable: true,
   value: {},
 });
-const { AudioEngine } = await import("../src/services/audioEngine");
+const { AudioEngine, shouldUseSingleTrackNativeQueue, NATIVE_QUEUE_TRACK_LIMIT } = await import("../src/services/audioEngine");
 class Media extends EventTarget {
   src = "";
   paused = true;
@@ -145,6 +145,11 @@ test("authenticated cloud records can stream over HTTPS with CORS enabled", asyn
   assert.equal(e.audioElement.src, source);
   assert.equal(e.audioElement.crossOrigin, "anonymous");
   assert.equal(e.getStatus(), "playing");
+});
+
+test("large libraries select bounded single-track native queue mode", () => {
+  assert.equal(shouldUseSingleTrackNativeQueue(NATIVE_QUEUE_TRACK_LIMIT), false);
+  assert.equal(shouldUseSingleTrackNativeQueue(NATIVE_QUEUE_TRACK_LIMIT + 1), true);
 });
 
 test("playback rate is applied before starting a replacement media source", async () => {

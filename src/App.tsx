@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback, useRef } from "react";
+import React, { useEffect, useState, useCallback, useRef, useMemo } from "react";
 import { App as CapacitorApp } from "@capacitor/app";
 import { Capacitor } from "@capacitor/core";
 import { SplashScreen } from "@capacitor/splash-screen";
@@ -547,7 +547,12 @@ export default function App() {
       await refreshAndroidLibrary(!asked);
       if (disposed) return;
       const handle = await CapacitorApp.addListener("appStateChange", ({ isActive }) => {
-        if (isActive) void refreshAndroidLibrary(false).catch(() => {});
+        if (isActive) {
+          // Reload saved metadata, but do not repeat a full MediaStore scan
+          // every time the app returns from the background. The header's
+          // Rescan button explicitly opts into a new paged device scan.
+          void loadLibrary().catch(() => {});
+        }
       });
       if (disposed) void handle.remove(); else listener = handle;
     };
@@ -845,7 +850,7 @@ export default function App() {
     loadLibrary();
   };
 
-  const hiResTracks = tracks.filter((t) => t.isHiRes);
+  const hiResTracks = useMemo(() => tracks.filter((t) => t.isHiRes), [tracks]);
   const viewLabels: Partial<Record<NavView, string>> = {
     songs: "Music library",
     hires: "Hi-res collection",

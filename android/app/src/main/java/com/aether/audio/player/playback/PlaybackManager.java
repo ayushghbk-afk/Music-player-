@@ -1,5 +1,6 @@
 package com.aether.audio.player.playback;
 
+import android.app.ActivityManager;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -18,6 +19,7 @@ import androidx.media3.common.MediaItem;
 import androidx.media3.common.MediaMetadata;
 import androidx.media3.common.Player;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.audio.AudioSink;
 import androidx.media3.exoplayer.audio.DefaultAudioSink;
@@ -54,6 +56,7 @@ public final class PlaybackManager {
 
     private static final long SERVICE_START_TIMEOUT_MS = 2000;
     private static final long POSITION_PERSIST_INTERVAL_MS = 5000;
+    private static final long POSITION_NOTIFY_INTERVAL_MS = 250;
 
     private static volatile PlaybackManager instance;
 
@@ -87,7 +90,7 @@ public final class PlaybackManager {
         public void run() {
             notifyPosition();
             persistPositionThrottled();
-            mainHandler.postDelayed(this, 100);
+            mainHandler.postDelayed(this, POSITION_NOTIFY_INTERVAL_MS);
         }
     };
 
@@ -114,6 +117,21 @@ public final class PlaybackManager {
         // arrive on a bridge thread and the service/MediaSession run on main.
         // ExoPlayer enforces single-thread access (verifyApplicationThread),
         // so everything is funneled to main — see get() and the plugin.
+        ActivityManager activityManager = (ActivityManager) appContext.getSystemService(Context.ACTIVITY_SERVICE);
+        boolean lowRam = activityManager != null &&
+                (activityManager.isLowRamDevice() || activityManager.getMemoryClass() <= 128);
+        // Media3's default can retain 50 seconds of decoded audio (tens of MB
+        // for high-rate sources). Bound both time and bytes on memory-limited
+        // devices, and never retain a back buffer.
+        DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
+                .setBufferDurationsMs(
+                        lowRam ? 1000 : 5000,
+                        lowRam ? 3000 : 10000,
+                        lowRam ? 500 : 2500,
+                        lowRam ? 1000 : 5000)
+                .setTargetBufferBytes(lowRam ? 1024 * 1024 : 4 * 1024 * 1024)
+                .setBackBuffer(0, false)
+                .build();
         DefaultRenderersFactory renderers = new DefaultRenderersFactory(appContext) {
             @Override protected AudioSink buildAudioSink(Context context, boolean floatOutput, boolean playbackParams) {
                 return new DefaultAudioSink.Builder(context)
@@ -124,6 +142,7 @@ public final class PlaybackManager {
         };
         exoPlayer = new ExoPlayer.Builder(appContext, renderers)
                 .setLooper(Looper.getMainLooper())
+                .setLoadControl(loadControl)
                 .build();
         exoPlayer.setAudioAttributes(attrs, true);
         exoPlayer.setHandleAudioBecomingNoisy(true);
@@ -481,9 +500,13 @@ public final class PlaybackManager {
     }
 
     private void notifyPosition() {
+        List<Listener> currentListeners = copyListeners();
+        // A destroyed WebView must not receive frequent bridge events
+        // while native playback continues in the foreground service.
+        if (currentListeners.isEmpty()) return;
         long pos = getPositionMs();
         long dur = getDurationMs();
-        for (Listener listener : copyListeners()) {
+        for (Listener listener : currentListeners) {
             listener.onPosition(pos, dur);
         }
     }

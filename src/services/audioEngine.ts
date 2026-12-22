@@ -28,6 +28,11 @@ export interface MeterLevels {
   source: "web" | "native" | "unavailable";
 }
 
+/** Above this size, avoid serializing an unbounded native MediaItem queue. */
+export const NATIVE_QUEUE_TRACK_LIMIT = 128;
+export const shouldUseSingleTrackNativeQueue = (trackCount: number) =>
+  trackCount > NATIVE_QUEUE_TRACK_LIMIT;
+
 export interface AudioEngineCallbacks {
   onStatusChange?: (status: PlaybackStatus) => void;
   onEnded?: () => void;
@@ -169,9 +174,17 @@ export class AudioEngine {
     autoplay: boolean,
   ) {
     if (!this.usesNativePlayback()) return;
-    this.nativeTracks = new Map(tracks.map((track) => [track.id, track]));
+    const singleTrackQueue = shouldUseSingleTrackNativeQueue(tracks.length);
+    this.nativeSingleTrackQueue = singleTrackQueue;
+    // Large libraries use one native MediaItem at a time. App.tsx owns the
+    // next/previous decision when the WebView is alive; no audio bytes or
+    // whole-library queue are sent across the bridge in this mode.
+    this.nativeTracks = singleTrackQueue
+      ? new Map()
+      : new Map(tracks.map((track) => [track.id, track]));
+    const queueTracks = singleTrackQueue ? [] : tracks;
     await AetherPlayer.setQueue({
-      tracks: tracks.map(({ id, title, artist, album, sourceUri, audioUrl, storage }) => ({
+      tracks: queueTracks.map(({ id, title, artist, album, sourceUri, audioUrl, storage }) => ({
         id,
         title,
         artist,
@@ -180,12 +193,16 @@ export class AudioEngine {
         audioUrl: storage === "cloud" ? audioUrl : undefined,
         cloud: storage === "cloud",
       })),
-      shuffle,
-      repeat,
-      autoplay,
+      // The app handles shuffle/repeat/autoplay in single-track mode. In
+      // particular, do not let ExoPlayer repeat one item forever and suppress
+      // the ended event that drives the app's next-track logic.
+      shuffle: singleTrackQueue ? false : shuffle,
+      repeat: singleTrackQueue ? "off" : repeat,
+      autoplay: singleTrackQueue ? false : autoplay,
     });
   }
   private nativeListenerAttached = false;
+  private nativeSingleTrackQueue = false;
   private nativePosition = 0;
   private nativeDuration = 0;
   private nativePlaying = false;
@@ -253,9 +270,18 @@ export class AudioEngine {
           this.onTimeUpdateCallback?.(this.nativePosition, this.nativeDuration);
         }
       } else if (event.type === "ended") {
+        if (
+          event.trackId &&
+          this.currentTrack &&
+          event.trackId !== this.currentTrack.id
+        )
+          return;
         this.nativePlaying = false;
         this.onStateChangeCallback?.(false);
-        // Native queue and repeat are owned by ExoPlayer, even with no WebView.
+        // Small queues remain owned by ExoPlayer. Bounded single-track
+        // queues need the app to choose the next track using its shuffle and
+        // repeat settings when the current item ends.
+        if (this.nativeSingleTrackQueue) this.onTrackEndedCallback?.();
       } else if (event.type === "next") {
         this.onNativeNext?.();
       } else if (event.type === "previous") {

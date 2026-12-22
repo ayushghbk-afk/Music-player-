@@ -108,7 +108,7 @@ Status: web/client/server builds and Capacitor sync pass; native APK compilation
 ✅ POSITIVE (1): `music-metadata` reads ID3/Vorbis/MP4 metadata and cover art locally, and codec/sample-rate/bit-depth fields determine honest Hi-Res badges for imports.
 
 ❌ NEGATIVE (5):
-1. SHA-256 hashing currently reads the entire file into memory; use incremental worker hashing for large audio.
+1. SHA-256 hashing now uses incremental worker slices with a bounded fallback; tag parsing remains on the UI thread and should be moved to a bounded worker pool.
 2. Parsing executes on the UI thread and can stall import feedback; move tag parsing to a bounded worker pool.
 3. Artwork above 1 MB is omitted; downsample large covers instead of dropping them.
 4. Unusual/malformed containers may fail parsing even if a decoder could play them; add a clearly labeled unknown-tags fallback after validation.
@@ -150,6 +150,6 @@ With Java 21 and Android SDK 36: `npm run android:apk`. Expected output after su
 
 ## Known bugs
 
-Crossfade/forced resampling absent; gapless toggle does not change transition strategy; native visualizers idle; native DSP clicks/clipping possible; browser eviction and metadata-only restore can leave absent audio; large-file hash allocations can exhaust mobile memory; modal Back handling and accessibility are incomplete. Android compilation, real-device playback, minified signing and a real LLM completion remain unverified.
+Crossfade/forced resampling absent; gapless toggle does not change transition strategy; native visualizers idle; native DSP clicks/clipping possible; browser eviction and metadata-only restore can leave absent audio; large-file metadata/artwork parsing can still exhaust mobile memory; modal Back handling and accessibility are incomplete. Android compilation, real-device playback, minified signing and a real LLM completion remain unverified.
 
 Roadmap: LRC, sleep timer, queue editor, Android Auto, smart playlists, ReplayGain, folder scanning, future IndexedDB migrations, broader tests and accessibility.
