@@ -47,6 +47,7 @@ class MusicRepository(private val context: Context) {
         else queryDeviceTracksLegacy()
 
     /** MediaStore bundle paging keeps each CursorWindow bounded on Android 11+. */
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.R)
     private fun queryDeviceTracksPaged(): List<Track> {
         val results = mutableListOf<Track>()
         var offset = 0
