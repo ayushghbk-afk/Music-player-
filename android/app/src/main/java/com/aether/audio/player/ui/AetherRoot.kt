@@ -316,7 +316,7 @@ private fun LibraryContent(
                 onOpen = onOpenPlaylist,
                 onOpenFavorites = onOpenFavorites,
                 onDelete = onDeletePlaylist,
-            ),
+            )
         }
     }
 }

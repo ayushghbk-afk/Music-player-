@@ -39,7 +39,7 @@ private val eqFrequencies = listOf(31.0, 62.0, 125.0, 250.0, 500.0, 1000.0, 2000
 fun StudioScreen(
     settings: StudioSettings,
     playerState: PlayerUiState,
-    onUpdate: (StudioSettings) -> StudioSettings,
+    onUpdate: ((StudioSettings) -> StudioSettings) -> Unit,
     onReset: () -> Unit,
 ) {
     LazyColumn(
@@ -84,7 +84,7 @@ fun StudioScreen(
                     }
                     Switch(
                         checked = settings.enabled,
-                        onCheckedChange = { enabled -> onUpdate { it.copy(enabled = enabled) } },
+                        onCheckedChange = { enabled -> onUpdate { current -> current.copy(enabled = enabled) } },
                     )
                 }
             }
@@ -112,53 +112,53 @@ fun StudioScreen(
         item {
             StudioSlider(
                 label = "Preamp", value = settings.preamp, min = -12.0, max = 12.0, unit = "dB",
-                onValueChange = { value -> onUpdate { it.copy(preamp = value) } },
+                onValueChange = { value -> onUpdate { current -> current.copy(preamp = value) } },
             )
         }
         item {
             StudioSlider(
                 label = "Bass boost", value = settings.bass, min = 0.0, max = 100.0, unit = "%",
-                onValueChange = { value -> onUpdate { it.copy(bass = value) } },
+                onValueChange = { value -> onUpdate { current -> current.copy(bass = value) } },
             )
         }
         item {
             StudioSlider(
                 label = "Treble boost", value = settings.treble, min = 0.0, max = 100.0, unit = "%",
-                onValueChange = { value -> onUpdate { it.copy(treble = value) } },
+                onValueChange = { value -> onUpdate { current -> current.copy(treble = value) } },
             )
         }
         item {
             StudioSlider(
                 label = "Stereo width", value = settings.stereoWidth, min = 0.0, max = 200.0, unit = "%",
-                onValueChange = { value -> onUpdate { it.copy(stereoWidth = value) } },
+                onValueChange = { value -> onUpdate { current -> current.copy(stereoWidth = value) } },
             )
         }
         item {
             StudioSlider(
                 label = "Balance (left / right)", value = settings.balance, min = -1.0, max = 1.0, unit = "",
                 decimals = 2,
-                onValueChange = { value -> onUpdate { it.copy(balance = value) } },
+                onValueChange = { value -> onUpdate { current -> current.copy(balance = value) } },
             )
         }
         item {
             SettingSwitch(
                 title = "Mono", subtitle = "Collapse the stereo side signal",
                 checked = settings.mono,
-                onCheckedChange = { value -> onUpdate { it.copy(mono = value) } },
+                onCheckedChange = { value -> onUpdate { current -> current.copy(mono = value) } },
             )
         }
         item {
             SettingSwitch(
                 title = "Automatic headroom", subtitle = "Reduce gain when boosted filters approach clipping",
                 checked = settings.autoHeadroom,
-                onCheckedChange = { value -> onUpdate { it.copy(autoHeadroom = value) } },
+                onCheckedChange = { value -> onUpdate { current -> current.copy(autoHeadroom = value) } },
             )
         }
         item {
             SettingSwitch(
                 title = "Peak protection", subtitle = "Soft-limit native PCM peaks",
                 checked = settings.peakProtection,
-                onCheckedChange = { value -> onUpdate { it.copy(peakProtection = value) } },
+                onCheckedChange = { value -> onUpdate { current -> current.copy(peakProtection = value) } },
             )
         }
 
@@ -179,7 +179,7 @@ fun StudioScreen(
                     }
                     Switch(
                         checked = settings.rack.enabled,
-                        onCheckedChange = { value -> onUpdate { it.copy(rack = it.rack.copy(enabled = value)) } },
+                        onCheckedChange = { value -> onUpdate { current -> current.copy(rack = current.rack.copy(enabled = value)) } },
                     )
                 }
             }
@@ -188,14 +188,14 @@ fun StudioScreen(
             StudioSlider(
                 label = "High-pass filter", value = settings.rack.highPassHz,
                 min = 0.0, max = 1000.0, unit = "Hz", decimals = 0,
-                onValueChange = { value -> onUpdate { it.copy(rack = it.rack.copy(highPassHz = value)) } },
+                onValueChange = { value -> onUpdate { current -> current.copy(rack = current.rack.copy(highPassHz = value)) } },
             )
         }
         item {
             StudioSlider(
                 label = "Low-pass filter", value = settings.rack.lowPassHz,
                 min = 0.0, max = 20000.0, unit = "Hz", decimals = 0,
-                onValueChange = { value -> onUpdate { it.copy(rack = it.rack.copy(lowPassHz = value)) } },
+                onValueChange = { value -> onUpdate { current -> current.copy(rack = current.rack.copy(lowPassHz = value)) } },
             )
         }
         itemsIndexed(settings.rack.parametric, key = { index -> index }) { index, band ->
@@ -205,16 +205,16 @@ fun StudioScreen(
                     StudioSlider(
                         label = "Frequency", value = band.frequency, min = 20.0, max = 20000.0,
                         unit = "Hz", decimals = 0,
-                        onValueChange = { value -> updateParametric(settings, onUpdate, index) { it.copy(frequency = value) } },
+                        onValueChange = { value -> updateParametric(settings, onUpdate, index) { band -> band.copy(frequency = value) } },
                     )
                     StudioSlider(
                         label = "Gain", value = band.gain, min = -12.0, max = 12.0, unit = "dB",
-                        onValueChange = { value -> updateParametric(settings, onUpdate, index) { it.copy(gain = value) } },
+                        onValueChange = { value -> updateParametric(settings, onUpdate, index) { band -> band.copy(gain = value) } },
                     )
                     StudioSlider(
                         label = "Q", value = band.q, min = 0.2, max = 12.0, unit = "",
                         decimals = 2,
-                        onValueChange = { value -> updateParametric(settings, onUpdate, index) { it.copy(q = value) } },
+                        onValueChange = { value -> updateParametric(settings, onUpdate, index) { band -> band.copy(q = value) } },
                     )
                 }
             }
@@ -223,14 +223,14 @@ fun StudioScreen(
             StudioSlider(
                 label = "Output trim", value = settings.rack.outputTrimDb,
                 min = -24.0, max = 0.0, unit = "dB",
-                onValueChange = { value -> onUpdate { it.copy(rack = it.rack.copy(outputTrimDb = value)) } },
+                onValueChange = { value -> onUpdate { current -> current.copy(rack = current.rack.copy(outputTrimDb = value)) } },
             )
         }
         item {
             StudioSlider(
                 label = "Stereo delay", value = settings.rack.delayMs,
                 min = 0.0, max = 100.0, unit = "ms", decimals = 1,
-                onValueChange = { value -> onUpdate { it.copy(rack = it.rack.copy(delayMs = value)) } },
+                onValueChange = { value -> onUpdate { current -> current.copy(rack = current.rack.copy(delayMs = value)) } },
             )
         }
         item {
@@ -238,13 +238,13 @@ fun StudioScreen(
                 SettingSwitch(
                     title = "Invert left", subtitle = "Rack polarity",
                     checked = settings.rack.invertLeft,
-                    onCheckedChange = { value -> onUpdate { it.copy(rack = it.rack.copy(invertLeft = value)) } },
+                    onCheckedChange = { value -> onUpdate { current -> current.copy(rack = current.rack.copy(invertLeft = value)) } },
                     modifier = Modifier.weight(1f),
                 )
                 SettingSwitch(
                     title = "Invert right", subtitle = "Rack polarity",
                     checked = settings.rack.invertRight,
-                    onCheckedChange = { value -> onUpdate { it.copy(rack = it.rack.copy(invertRight = value)) } },
+                    onCheckedChange = { value -> onUpdate { current -> current.copy(rack = current.rack.copy(invertRight = value)) } },
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -288,7 +288,7 @@ fun StudioScreen(
 
 private fun updateParametric(
     settings: StudioSettings,
-    onUpdate: (StudioSettings) -> StudioSettings,
+    onUpdate: ((StudioSettings) -> StudioSettings) -> Unit,
     index: Int,
     transform: (ParametricBand) -> ParametricBand,
 ) {
