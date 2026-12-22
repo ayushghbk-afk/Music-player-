@@ -57,13 +57,16 @@ jobs:
         run: |
           import os, pathlib
           path = pathlib.Path(os.environ['RUNNER_TEMP']) / 'gradle.log'
-          if path.exists():
-              lines = path.read_text().splitlines()
+          lines = path.read_text().splitlines() if path.exists() else []
+          lint_report = pathlib.Path('android/app/build/intermediates/lint_intermediate_text_report/debug/lintReportDebug/lint-results-debug.txt')
+          if lint_report.exists():
+              lines.extend(lint_report.read_text().splitlines())
+          if lines:
               selected = []
               for index, line in enumerate(lines):
                   if 'error:' in line or ' Error:' in line or line.startswith('e: file') or 'What went wrong' in line or 'Execution failed' in line:
                       selected.extend(lines[max(0,index-1):index+7])
-              text = '\n'.join(selected or lines[-50:])[:12000]
+              text = '\n'.join(selected or lines[-50:])[:30000]
               text = text.replace('%','%25').replace('\r','%0D').replace('\n','%0A')
               print('::error title=Native build diagnostics::' + text)
       - name: Verify debug APK signature
@@ -81,6 +84,7 @@ jobs:
           name: native-android-build-reports
           path: |
             android/app/build/reports/
+            android/app/build/intermediates/lint_intermediate_text_report/
             android/build/reports/
           if-no-files-found: ignore
       - name: Decode release keystore
