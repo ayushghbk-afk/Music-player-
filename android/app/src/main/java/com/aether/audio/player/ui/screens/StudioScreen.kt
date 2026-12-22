@@ -91,7 +91,7 @@ fun StudioScreen(
         }
 
         item { SectionTitle("10-band equalizer") }
-        itemsIndexed(settings.bands, key = { index -> index }) { index, gain ->
+        itemsIndexed(settings.bands, key = { index, _ -> index }) { index, gain ->
             StudioSlider(
                 label = "${eqFrequencies[index].toInt()} Hz",
                 value = gain,
@@ -198,7 +198,7 @@ fun StudioScreen(
                 onValueChange = { value -> onUpdate { current -> current.copy(rack = current.rack.copy(lowPassHz = value)) } },
             )
         }
-        itemsIndexed(settings.rack.parametric, key = { index -> index }) { index, band ->
+        itemsIndexed(settings.rack.parametric, key = { index, _ -> index }) { index, band ->
             Card {
                 Column(Modifier.padding(12.dp)) {
                     Text("Parametric band ${index + 1}", style = MaterialTheme.typography.titleSmall)
