@@ -24,6 +24,9 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.ln
 import kotlin.math.max
+import kotlin.random.Random
+
+private const val NATIVE_QUEUE_LIMIT = 128
 
 data class PlayerUiState(
     val currentTrack: Track? = null,
@@ -35,6 +38,7 @@ data class PlayerUiState(
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
     val queue: List<Track> = emptyList(),
     val currentIndex: Int = -1,
+    val boundedQueue: Boolean = false,
     val volume: Float = 1f,
     val playbackRate: Float = 1f,
     val leftMeterDb: Float = -60f,
@@ -109,16 +113,22 @@ class PlayerController(
     fun playTracks(tracks: List<Track>, startIndex: Int = 0) {
         if (tracks.isEmpty()) return
         val index = startIndex.coerceIn(0, tracks.lastIndex)
-        val items = tracks.map { it.toMediaItem() }
+        val bounded = tracks.size > NATIVE_QUEUE_LIMIT
+        // Keep the complete library in the lazy Compose model, but never hand
+        // an unbounded queue to ExoPlayer on a large library.
+        val nativeTracks = if (bounded) listOf(tracks[index]) else tracks
+        val nativeIndex = if (bounded) 0 else index
+        val items = nativeTracks.map { it.toMediaItem() }
         _state.value = _state.value.copy(
             queue = tracks,
             currentIndex = index,
+            boundedQueue = bounded,
             currentTrack = tracks[index],
             positionMs = 0L,
             durationMs = tracks[index].durationMs,
             errorMessage = null,
         )
-        manager.playQueue(items, index, 0L)
+        manager.playQueue(items, nativeIndex, 0L)
     }
 
     fun playTrack(track: Track, queue: List<Track> = listOf(track)) {
@@ -144,18 +154,38 @@ class PlayerController(
     }
 
     fun seekToIndex(index: Int) {
+        val state = _state.value
+        if (state.boundedQueue && index in state.queue.indices) {
+            playTracks(state.queue, index)
+            return
+        }
         if (index !in 0 until player.mediaItemCount) return
         player.seekToDefaultPosition(index)
         manager.play()
     }
 
     fun next() {
+        val state = _state.value
+        if (state.boundedQueue) {
+            val nextIndex = nextBoundedIndex(state)
+            if (nextIndex >= 0) playTracks(state.queue, nextIndex)
+            return
+        }
         if (player.mediaItemCount > 0) player.seekToNextMediaItem()
     }
 
     fun previous() {
-        if (player.currentPosition > 3000L) player.seekTo(0L)
-        else if (player.mediaItemCount > 0) player.seekToPreviousMediaItem()
+        if (player.currentPosition > 3000L) {
+            player.seekTo(0L)
+            return
+        }
+        val state = _state.value
+        if (state.boundedQueue) {
+            val previousIndex = previousBoundedIndex(state)
+            if (previousIndex >= 0) playTracks(state.queue, previousIndex)
+            return
+        }
+        if (player.mediaItemCount > 0) player.seekToPreviousMediaItem()
     }
 
     fun toggleShuffle() {
@@ -171,6 +201,10 @@ class PlayerController(
     }
 
     fun addToQueue(track: Track) {
+        if (_state.value.boundedQueue) {
+            _state.value = _state.value.copy(queue = _state.value.queue + track)
+            return
+        }
         player.addMediaItem(track.toMediaItem())
         _state.value = _state.value.copy(queue = _state.value.queue + track)
         if (player.playbackState == Player.STATE_IDLE) manager.play()
@@ -193,6 +227,12 @@ class PlayerController(
         val mediaId = player.currentMediaItem?.mediaId
         val current = resolveTrack(mediaId) ?: trackFromMetadata()
         val duration = player.duration.takeIf { it > 0L } ?: current?.durationMs ?: 0L
+        val currentIndex = if (_state.value.boundedQueue && current != null) {
+            _state.value.queue.indexOfFirst { it.id == current.id }
+                .takeIf { it >= 0 } ?: _state.value.currentIndex
+        } else {
+            player.currentMediaItemIndex
+        }
         val meter = manager.getMeter()
         _state.value = _state.value.copy(
             currentTrack = current ?: _state.value.currentTrack?.takeIf { player.mediaItemCount > 0 },
@@ -202,7 +242,7 @@ class PlayerController(
             durationMs = duration,
             shuffleEnabled = player.shuffleModeEnabled,
             repeatMode = player.repeatMode,
-            currentIndex = player.currentMediaItemIndex,
+            currentIndex = currentIndex,
             volume = manager.getVolume(),
             playbackRate = manager.getPlaybackRate(),
             leftMeterDb = amplitudeDb(meter.left),
@@ -211,6 +251,40 @@ class PlayerController(
             clipping = meter.overloaded,
         )
         if (player.isPlaying) startPositionUpdates() else stopPositionUpdates()
+    }
+
+    private fun nextBoundedIndex(state: PlayerUiState): Int {
+        val size = state.queue.size
+        if (size == 0) return -1
+        val current = state.currentIndex.coerceIn(0, size - 1)
+        if (state.repeatMode == Player.REPEAT_MODE_ONE) return current
+        if (state.shuffleEnabled && size > 1) return randomOtherIndex(state, current)
+        val next = current + 1
+        return when {
+            next < size -> next
+            state.repeatMode == Player.REPEAT_MODE_ALL -> 0
+            else -> -1
+        }
+    }
+
+    private fun previousBoundedIndex(state: PlayerUiState): Int {
+        val size = state.queue.size
+        if (size == 0) return -1
+        val current = state.currentIndex.coerceIn(0, size - 1)
+        if (state.repeatMode == Player.REPEAT_MODE_ONE) return current
+        if (state.shuffleEnabled && size > 1) return randomOtherIndex(state, current)
+        val previous = current - 1
+        return when {
+            previous >= 0 -> previous
+            state.repeatMode == Player.REPEAT_MODE_ALL -> size - 1
+            else -> current
+        }
+    }
+
+    private fun randomOtherIndex(state: PlayerUiState, current: Int): Int {
+        val candidates = state.queue.indices.filter { it != current }
+        if (candidates.isEmpty()) return current
+        return candidates[Random.Default.nextInt(candidates.size)]
     }
 
     private fun resolveTrack(mediaId: String?): Track? {

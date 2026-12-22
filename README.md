@@ -43,7 +43,7 @@ npm run build      # Vite client + dist/server.cjs
 npm start          # production Express server
 ```
 
-`npm run build:android` clears/rebuilds `dist` as a web-only bundle before Capacitor sync. Run `npm run build` again before using `npm start` after an Android sync.
+`npm run build:android` now builds the native Android APK directly with Gradle; it does not sync web assets or use Capacitor. The separate web build remains `npm run build`.
 
 ## GitHub Pages
 
@@ -83,44 +83,40 @@ Global JSON body limit: 50 MB. Snapshots live in `DATA_DIR/aether.sqlite` with W
 
 ## Android build / APK
 
+The Android app is a native Kotlin/Compose + Media3 player with a native Studio destination. It does not use Capacitor or a WebView in the APK path.
+
 Requires **Java 21**, Android SDK **36**, build tools and access to Google's Android/Maven and Gradle repositories.
 
 ```sh
-npm run build:android
+npm run android:apk
+# or
 cd android
-./gradlew assembleDebug
+./gradlew :app:assembleDebug
 ```
 
 Expected output **after a successful build**:
 
 `android/app/build/outputs/apk/debug/app-debug.apk`
 
-Low-RAM hardening includes paged MediaStore scans, incremental worker hashing,
-bounded ExoPlayer buffers, WebView cache trimming and bounded native queues.
-See [ANDROID_APP.md](ANDROID_APP.md#low-memory-playback-behavior) for the
-playback flow and the remaining physical-device verification requirements.
-
-**A debug APK was successfully compiled, linted, and signature-verified in GitHub Actions** ([verified run](https://github.com/ayushghbk-afk/Music-player-/actions/runs/41317759218)). Download the `aether-debug-apk` artifact from that run and extract `app-debug.apk`. The sandbox itself still has no Java/Android SDK, so native compilation runs on GitHub’s provisioned runner, not locally. This is a debug-signed test build, not a production release.
-
-The GitHub Actions workflow pins Ubuntu 22.04, Node 22, Java 21 and SDK 36, runs lint/tests, compiles debug + Android lint, verifies the APK signature, and uploads `aether-debug-apk`. It uses the runner’s installed SDK manager rather than the failing third-party SDK bootstrap. API-27-only navigation attributes live in `values-v27`, preserving minSdk 24.
+The native workflow runs Gradle unit tests, debug assembly and Android lint, verifies the APK signature, and uploads `aether-native-debug-apk`. It does not run npm or sync web assets. See [ANDROID_APP.md](ANDROID_APP.md) for the native architecture, Studio controls, library paging and verification limits. Physical-device playback and release signing still require device/signing verification.
 
 ### Signed release
 
-Workflow Dispatch → `Android builds` → enable `release`. Repository secrets:
+Workflow Dispatch → `Native Android APK` → enable `release`. Repository secrets:
 
 - `AETHER_KEYSTORE_BASE64`: base64 of your existing release keystore
 - `AETHER_STORE_PASSWORD`
 - `AETHER_KEY_ALIAS`
 - `AETHER_KEY_PASSWORD`
 
-The keystore is decoded into runner temp storage, removed in an always-run cleanup, and never committed. Release builds use minification/resource shrinking, versionCode **2**, versionName **1.1.0**, and signing configuration that fails without signing environment variables. Increment versionCode for each distributed update. Signing was not verified: no keystore was supplied. Debug builds use the standard debug signing identity, not the release key.
+The keystore is decoded into runner temp storage, removed in an always-run cleanup, and never committed. Release builds use minification/resource shrinking, versionCode **3**, versionName **2.0.0-native**, and signing configuration that fails without signing environment variables. Increment versionCode for each distributed update. Signing was not verified: no keystore was supplied. Debug builds use the standard debug signing identity, not the release key.
 
 ## Verification performed
 
 - `npm ci`: passed; audit currently reports **four moderate transitive CLI-tooling advisories** (glob/minimatch/rimraf/Capacitor CLI). No high/critical advisories remained at verification time. Do not use audit's suggested downgrade to Capacitor 4.
 - `npm run lint`: passed.
 - `npm test`: schema sanitization/dedupe/invalid-input tests and real 24-bit WAV encoding and parser-resolution tests passed (ten tests total, including presentation and deployment helpers).
-- `npm run build` and `npm run build:android`: passed (bundle-size and dependency-comment warnings only).
+- `npm run build`: passed for the separate web app (bundle-size and dependency-comment warnings only). Native APK validation is reported by [PR #20](https://github.com/ayushghbk-afk/Music-player-/pull/20).
 - Dev preview HTML with Arena Host header: HTTP 200.
 - Production API: health, JSON 404, denied foreign CORS, invalid payload, 5 MB cap, save/load including EQ, missing-key AI 503 passed.
 - SQLite snapshot survived an actual process restart; expired snapshot returned 404.

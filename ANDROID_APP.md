@@ -1,55 +1,75 @@
-# Android build notes
+# Native Android app and APK
 
-See [README.md](README.md#android-build--apk) for the authoritative setup, signing secrets and current verification limitations.
+The Android APK is a native Kotlin/Compose and Media3 application. Capacitor,
+the WebView activity, the web asset sync, and the JavaScript playback bridge are
+not part of the Android Gradle/APK path. The web source remains in the repository
+for the separate web player; it is not used to build the APK.
 
-- App ID: `com.aether.audio.player`
-- Capacitor 8, Media3 1.5.1, minSdk 24, compile/target SDK 36, Java 21
-- Version code 2 / version name 1.1.0
-- Playback: ExoPlayer owned by the main looper, MediaSessionService lifecycle, native queue for small libraries, bounded single-track mode for large libraries, and strict no-WebView-audio routing
-- DSP: `AetherDspProcessor` in the Media3 audio sink; ten peaking filters, two shelves, preamp, stereo width, PCM16 output
-- Local files: app-private `filesDir/aether-tracks`, metadata in IndexedDB, token-protected loopback raw-byte import with bounded Base64 fallback chunks; the loopback server starts only for an import and uses one connection worker
-- Low-RAM imports: SHA-256 is calculated in 256 KB slices in a module worker, with a bounded main-thread fallback; the complete audio file is never loaded into one `ArrayBuffer` for hashing
-- Cleartext denied globally; network security permits only localhost/127.0.0.1 for the import server. Mixed WebView content is denied, so import may use bridge chunks instead.
-- Playback service is non-exported; user audio is excluded from Android backup by `allowBackup=false`.
-- Release signing reads environment variables; no key is generated, stored or committed by the app.
+## Build an APK
 
-Build with `npm run android:apk` on a machine with Java 21/SDK 36. A successful build emits `android/app/build/outputs/apk/debug/app-debug.apk`.
+Use Java 21 and Android SDK 36, then run either command:
 
-**Verified in GitHub Actions:** [run 41317759218](https://github.com/ayushghbk-afk/Music-player-/actions/runs/41317759218) successfully compiled `assembleDebug`, passed `lintDebug`, verified the debug APK with `apksigner`, and uploaded `aether-debug-apk`. Download/extract that artifact to get `app-debug.apk`. The runner is pinned to Ubuntu 22.04 and uses its preinstalled SDK manager; API-27 theme attributes are version-qualified so minSdk 24 stays supported.
+```sh
+npm run android:apk
+# or
+cd android && ./gradlew :app:assembleDebug
+```
 
-The sandbox still has no native SDK. Physical-device playback, OEM background policies and signed/minified production release behavior remain unverified. The downloadable build uses a debug signing identity, not a release key.
+The debug APK is written to:
 
-## Device audio discovery
+`android/app/build/outputs/apk/debug/app-debug.apk`
 
-On Android, the app asks for music/audio access on first launch and scans
-MediaStore (including mounted external volumes) in pages of 100 tracks. Each
-page has an `_ID` cursor, so a large library is not serialized into one
-WebView/native bridge payload. Discovered audio is played through its
-`content://` URI without copying or modifying the original file. Returning to
-the foreground reloads saved metadata; use the circular arrow in the header to
-rescan new device files or retry permission. If access is denied, enable Music
-and audio access in Android settings or use manual import instead. Removing a
-discovered track hides it from the app and leaves the original file untouched.
-Files in private app folders, protected downloads, or excluded from Android's
-media index cannot be discovered. Previously imported copies can appear
-alongside their originals. Available codecs depend on the device.
+`npm run build:android` and `npm run android:apk` both invoke native Gradle
+assembly directly. They do not run Vite, Capacitor sync, or an npm web build.
 
-## Low-memory playback behavior
+The **Native Android APK** GitHub Actions workflow runs on pushes to `main` and
+`arena/**`, on pull requests targeting `main`, and on manual dispatch. It runs
+`testDebugUnitTest`, `assembleDebug`, and `lintDebug`, verifies the debug APK
+with `apksigner`, and uploads the `aether-native-debug-apk` artifact. It does not
+require npm dependencies. See [PR #20](https://github.com/ayushghbk-afk/Music-player-/pull/20)
+for the current build and artifact.
 
-- ExoPlayer uses a bounded load controller. Low-RAM devices get a 1 MB target
-  buffer, at most 3 seconds of buffering, and no retained back buffer; other
-  devices retain a larger buffer for smoother playback.
-- When Android reports moderate or critical memory trimming, the activity
-  clears only the WebView's RAM cache. It does not pause or stop native music.
-- Libraries with more than 128 tracks use one native `MediaItem` at a time
-  instead of sending the entire queue across the bridge. The app handles
-  next/previous, shuffle and repeat while the WebView is alive. If Android
-  kills the WebView, the current foreground-service track can continue, but
-  queue advancement may require reopening the app.
-- Position updates are sent less frequently and are not sent after the
-  WebView listener has been destroyed.
+## Native architecture
 
-These changes reduce memory pressure; they do not guarantee that Android will
-never kill an app under extreme system pressure. Physical-device playback,
-OEM background policies and signed/minified release behavior still require
-real-device testing.
+- `MainActivity.kt` hosts Compose Library, Search, Studio, and Now Playing UI.
+- `MusicRepository.kt` discovers device audio through MediaStore. Android 11+
+  uses 100-row query pages; older versions use the compatibility query. The
+  previous library is retained if a scan fails.
+- `PlaybackManager.java` owns one ExoPlayer instance with bounded low-RAM
+  buffers and the native `AetherDspProcessor` attached to Media3's audio sink.
+- `MusicPlayerService.java` owns the foreground MediaSession and notification
+  transport. Compose and notification controls use the same player.
+- Libraries larger than 128 tracks keep their full list in the lazy Compose
+  model but use a bounded single-item ExoPlayer queue. Next/previous, shuffle,
+  repeat, and queue selection navigate the native library model.
+- Artwork is loaded by Coil from the native MediaStore artwork URI. Original
+  audio files are played from their `content://` URIs and are not modified.
+
+## Native Studio
+
+The Studio destination is implemented in Android Compose, not in the web app.
+Its persistent controls update the existing native DSP through
+`StudioController` and `PlaybackManager.applyEQ`:
+
+- ten peaking EQ bands, preamp, bass/treble shelving, stereo width, balance,
+  mono, automatic headroom, and peak protection;
+- the native system rack's high/low-pass filters, three parametric bands,
+  output trim, delay, and left/right polarity;
+- measured left/right/peak levels from processed PCM. These are estimates, not
+  a true-peak or loudness certification, and do not require microphone access.
+
+Settings are bounded before being passed to `StudioRack`/`AetherDspProcessor`.
+The DSP uses crossfaded setting banks to avoid abrupt slider changes.
+
+## Signing and verification limits
+
+Debug builds use Android's standard debug signing identity. The existing
+optional release-signing environment variables are unchanged; no new keystore,
+password, token, or signer was added. The requested single production signing
+identity still needs to be specified before a production release is distributed.
+
+GitHub Actions validates compilation, native unit tests, lint, APK assembly, and
+the debug signature. Physical-device playback, OEM background/audio policies,
+and minified release behavior still require testing on a real device. A signed
+release is only produced by manual workflow dispatch with the configured
+repository signing secrets.
