@@ -61,6 +61,7 @@ class PlayerController(
     private val player = manager.getPlayer()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var positionJob: Job? = null
+    private var changingQueue = false
     private var trackResolver: (String) -> Track? = { null }
 
     private val _state = MutableStateFlow(PlayerUiState())
@@ -74,6 +75,19 @@ class PlayerController(
 
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
+            syncFromPlayer()
+        }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_ENDED && !changingQueue && _state.value.boundedQueue) {
+                val state = _state.value
+                val nextIndex = if (state.repeatMode == Player.REPEAT_MODE_ONE) {
+                    state.currentIndex
+                } else {
+                    nextBoundedIndex(state)
+                }
+                if (nextIndex >= 0) playTracks(state.queue, nextIndex)
+            }
             syncFromPlayer()
         }
 
@@ -112,23 +126,33 @@ class PlayerController(
 
     fun playTracks(tracks: List<Track>, startIndex: Int = 0) {
         if (tracks.isEmpty()) return
-        val index = startIndex.coerceIn(0, tracks.lastIndex)
-        val bounded = tracks.size > NATIVE_QUEUE_LIMIT
-        // Keep the complete library in the lazy Compose model, but never hand
-        // an unbounded queue to ExoPlayer on a large library.
-        val nativeTracks = if (bounded) listOf(tracks[index]) else tracks
-        val nativeIndex = if (bounded) 0 else index
-        val items = nativeTracks.map { it.toMediaItem() }
-        _state.value = _state.value.copy(
-            queue = tracks,
-            currentIndex = index,
-            boundedQueue = bounded,
-            currentTrack = tracks[index],
-            positionMs = 0L,
-            durationMs = tracks[index].durationMs,
-            errorMessage = null,
-        )
-        manager.playQueue(items, nativeIndex, 0L)
+        changingQueue = true
+        try {
+            val index = startIndex.coerceIn(0, tracks.lastIndex)
+            val bounded = tracks.size > NATIVE_QUEUE_LIMIT
+            // Keep the complete library in the lazy Compose model, but never hand
+            // an unbounded queue to ExoPlayer on a large library.
+            val nativeTracks = if (bounded) listOf(tracks[index]) else tracks
+            val nativeIndex = if (bounded) 0 else index
+            val items = nativeTracks.map { it.toMediaItem() }
+            val repeatMode = _state.value.repeatMode
+            _state.value = _state.value.copy(
+                queue = tracks,
+                currentIndex = index,
+                boundedQueue = bounded,
+                currentTrack = tracks[index],
+                positionMs = 0L,
+                durationMs = tracks[index].durationMs,
+                errorMessage = null,
+            )
+            // A single-item bounded queue must report its end so the controller
+            // can advance through the library instead of repeating that item.
+            manager.setPauseAtEndOfMediaItems(bounded)
+            player.repeatMode = if (bounded) Player.REPEAT_MODE_OFF else repeatMode
+            manager.playQueue(items, nativeIndex, 0L)
+        } finally {
+            changingQueue = false
+        }
     }
 
     fun playTrack(track: Track, queue: List<Track> = listOf(track)) {
@@ -193,10 +217,19 @@ class PlayerController(
     }
 
     fun cycleRepeatMode() {
-        player.repeatMode = when (player.repeatMode) {
+        val bounded = _state.value.boundedQueue
+        val current = if (bounded) _state.value.repeatMode else player.repeatMode
+        val next = when (current) {
             Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
             Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
             else -> Player.REPEAT_MODE_OFF
+        }
+        _state.value = _state.value.copy(repeatMode = next)
+        if (bounded) {
+            manager.setPauseAtEndOfMediaItems(true)
+            player.repeatMode = Player.REPEAT_MODE_OFF
+        } else {
+            player.repeatMode = next
         }
     }
 
@@ -241,7 +274,7 @@ class PlayerController(
             positionMs = player.currentPosition.coerceAtLeast(0L),
             durationMs = duration,
             shuffleEnabled = player.shuffleModeEnabled,
-            repeatMode = player.repeatMode,
+            repeatMode = if (_state.value.boundedQueue) _state.value.repeatMode else player.repeatMode,
             currentIndex = currentIndex,
             volume = manager.getVolume(),
             playbackRate = manager.getPlaybackRate(),
@@ -257,7 +290,6 @@ class PlayerController(
         val size = state.queue.size
         if (size == 0) return -1
         val current = state.currentIndex.coerceIn(0, size - 1)
-        if (state.repeatMode == Player.REPEAT_MODE_ONE) return current
         if (state.shuffleEnabled && size > 1) return randomOtherIndex(state, current)
         val next = current + 1
         return when {
@@ -271,7 +303,6 @@ class PlayerController(
         val size = state.queue.size
         if (size == 0) return -1
         val current = state.currentIndex.coerceIn(0, size - 1)
-        if (state.repeatMode == Player.REPEAT_MODE_ONE) return current
         if (state.shuffleEnabled && size > 1) return randomOtherIndex(state, current)
         val previous = current - 1
         return when {

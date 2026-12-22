@@ -342,6 +342,10 @@ public final class PlaybackManager {
         return player.getPlaybackParameters().speed;
     }
 
+    public void setPauseAtEndOfMediaItems(boolean pauseAtEnd) {
+        runOnMain(() -> exoPlayer.setPauseAtEndOfMediaItems(pauseAtEnd));
+    }
+
     public boolean isPlaying() {
         return player.isPlaying();
     }

@@ -63,7 +63,7 @@ class MusicRepository(private val context: Context) {
                 projection,
                 args,
                 null,
-            ) ?: break
+            ) ?: throw IllegalStateException("MediaStore returned no cursor for library page $offset")
             val page = cursor.use { readTracks(it) }
             results.addAll(page)
             if (page.size < PAGE_SIZE) break

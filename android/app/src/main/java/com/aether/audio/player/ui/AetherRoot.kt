@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -99,7 +100,7 @@ fun AetherRoot(viewModel: MainViewModel) {
         if (hasAudioPermission) viewModel.scan()
     }
 
-    LaunchedEffect(hasAudioPermission, tracks.isEmpty(), isScanning) {
+    LaunchedEffect(hasAudioPermission) {
         if (hasAudioPermission && tracks.isEmpty() && !isScanning) viewModel.scan()
     }
 
@@ -364,7 +365,7 @@ private fun PermissionGate(onGrant: () -> Unit) {
                 Icons.Default.LibraryMusic,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.height(64.dp),
+                modifier = Modifier.size(64.dp),
             )
             Spacer(Modifier.height(12.dp))
             Text("Music access needed", style = MaterialTheme.typography.headlineSmall)
