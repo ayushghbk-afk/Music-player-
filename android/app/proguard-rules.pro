@@ -1,26 +1,20 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# Native media playback and DSP are invoked through Android/Media3 APIs.
+-keep class androidx.media3.** { *; }
+-dontwarn androidx.media3.**
+-keep class com.aether.audio.player.playback.AetherDspProcessor { *; }
+-keep class com.aether.audio.player.playback.StudioRack { *; }
+-keep class com.aether.audio.player.playback.PlaybackManager { *; }
+-keep class com.aether.audio.player.playback.MusicPlayerService { *; }
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Gson persists the native library and Studio models through reflection.
+-keepclassmembers class com.aether.audio.player.model.** { <fields>; }
+-keepclassmembers class com.aether.audio.player.player.StudioSettings { <fields>; }
+-keepclassmembers class com.aether.audio.player.player.StudioRackSettings { <fields>; }
+-keepclassmembers class com.aether.audio.player.player.ParametricBand { <fields>; }
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# Parcelable creators are looked up by Android.
+-keepclassmembers class * implements android.os.Parcelable {
+    public static final android.os.Parcelable$Creator CREATOR;
+}
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
-
--keep class com.aether.audio.player.playback.MusicPlayerPlugin { *; }
--keep @com.getcapacitor.annotation.CapacitorPlugin class * { *; }
--keepclassmembers class * { @com.getcapacitor.PluginMethod <methods>; }
--keepattributes RuntimeVisibleAnnotations,AnnotationDefault
+-dontwarn kotlinx.coroutines.**
