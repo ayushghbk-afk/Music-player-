@@ -1,7 +1,8 @@
-@file:OptIn(androidx.media3.common.util.UnstableApi::class)
+@file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 package com.aether.audio.player.player
 
 import android.content.Context
+import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import com.aether.audio.player.playback.PlaybackManager
 import com.aether.audio.player.playback.StudioRack
