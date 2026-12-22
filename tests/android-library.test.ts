@@ -47,3 +47,43 @@ test("denied or failed scans leave existing library entries untouched", async ()
   await assert.rejects(scanAndroidLibrary(false, async () => ({ permission: "granted", tracks: [] })), /Incomplete/);
   assert.ok((await getAllTracks()).some(t => t.id === audio(4).id));
 });
+
+test("paged scans use cursors and remove stale rows only after completion", async () => {
+  const volume = "paged_volume";
+  const first = audio(100, volume), second = audio(101, volume), stale = audio(102, volume);
+  await reconcileAndroidLibrary([stale], [volume]);
+  const pages = [
+    { permission: "granted" as const, paged: true, tracks: [first], volumes: [volume],
+      next: { volume, afterId: 100 } },
+    { permission: "granted" as const, paged: true, tracks: [second], volumes: [volume], next: null },
+  ];
+  const calls: any[] = [];
+  const result = await scanAndroidLibrary(false, async (options) => {
+    calls.push(options);
+    return pages[calls.length - 1];
+  });
+  assert.equal(result, "granted");
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].limit, 100);
+  assert.equal(calls[1].afterId, 100);
+  const tracks = await getAllTracks();
+  assert.ok(tracks.some(track => track.id === first.id));
+  assert.ok(tracks.some(track => track.id === second.id));
+  assert.equal(tracks.some(track => track.id === stale.id), false);
+  await reconcileAndroidLibrary([], [volume]);
+});
+
+test("an interrupted paged scan cannot delete the last known library", async () => {
+  const volume = "interrupted_volume";
+  const existing = audio(200, volume), incoming = audio(201, volume);
+  await reconcileAndroidLibrary([existing], [volume]);
+  let call = 0;
+  await assert.rejects(scanAndroidLibrary(false, async () => {
+    call++;
+    if (call === 1) return { permission: "granted" as const, paged: true,
+      tracks: [incoming], volumes: [volume], next: { volume, afterId: 201 } };
+    throw new Error("scan interrupted");
+  }), /scan interrupted/);
+  assert.ok((await getAllTracks()).some(track => track.id === existing.id));
+  await reconcileAndroidLibrary([], [volume]);
+});

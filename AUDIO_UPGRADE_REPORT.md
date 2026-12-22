@@ -69,7 +69,7 @@ All audio stays local. Android remains **ExoPlayer-only**: there is no WebView-a
 **❌ NEGATIVE (5)**
 
 1. File counts are not byte progress; metadata parsing, hashing and native storage transfer durations vary. Do not interpret stage text as an ETA.
-2. Content hashing still reads an entire audio file into memory (1 GB upper limit); use smaller files on memory-constrained devices.
+2. Content hashing now uses incremental 256 KB worker slices with a bounded main-thread fallback; metadata parsing and embedded artwork still need careful testing on memory-constrained devices.
 3. The first-run generated demo collection still takes time and storage; the loading indicator is honest, but generation has not moved to a worker.
 4. Browser autoplay policies can require another explicit Play gesture; use Retry/Play after a blocked attempt instead of expecting background autoplay.
 5. A hung browser/codec or stalled native service cannot always be cancelled inside the decoder immediately. If progress never resumes, retry/restart and retain the original files before clearing app data.

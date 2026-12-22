@@ -2,6 +2,7 @@ import { parseBlob } from "music-metadata";
 import { Track, AudioFormat } from "../types";
 import { saveTrack, getTrackMetadata } from "./db";
 import { embeddedLyrics } from "./lyrics";
+import { hashBlobSha256 } from "./blobHash";
 
 export async function importAudioFile(
   file: File,
@@ -30,13 +31,7 @@ export async function importAudioFile(
           : (ext as AudioFormat);
   // Stable content hash makes repeat imports/relinks idempotent.
   onProgress?.("Checking for duplicates");
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    await file.arrayBuffer(),
-  );
-  const id = [...new Uint8Array(digest)]
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
+  const id = await hashBlobSha256(file);
   const picture = common.picture?.find(
     (p) =>
       p.data.length <= 1024 * 1024 &&

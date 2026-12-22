@@ -37,10 +37,11 @@ public class MusicPlayerPlugin extends Plugin implements PlaybackManager.Listene
     public void load() {
         manager = PlaybackManager.get(getContext());
         manager.addListener(this);
-        startTrackServer();
+        // Start the loopback import server only when an import is requested;
+        // do not keep a socket and worker thread alive at application launch.
     }
 
-    private void startTrackServer() {
+    private synchronized void startTrackServer() {
         if (trackServer != null && trackServer.isRunning()) return;
         try {
             trackServer = LocalTrackServer.start(manager.getTrackStore());
@@ -94,25 +95,42 @@ public class MusicPlayerPlugin extends Plugin implements PlaybackManager.Listene
     }
 
     private void queryAudio(PluginCall call) {
-        // Run the potentially large MediaStore query off the UI thread, including
-        // when this method is reached from the permission callback.
+        // MediaStore can contain thousands of rows. Query one ordered page at a
+        // time and return a cursor instead of serializing the whole library
+        // through Capacitor into the WebView.
         new Thread(() -> {
             try {
-                JSArray tracks = new JSArray();
-                java.util.Set<String> volumes = Build.VERSION.SDK_INT >= 29
+                java.util.Set<String> volumeSet = Build.VERSION.SDK_INT >= 29
                     ? MediaStore.getExternalVolumeNames(getContext())
                     : java.util.Collections.singleton("external");
+                java.util.List<String> volumes = new java.util.ArrayList<>(volumeSet);
+                String requestedVolume = call.getString("volume");
+                int volumeIndex = requestedVolume == null ? 0 : volumes.indexOf(requestedVolume);
+                if (volumeIndex < 0) volumeIndex = 0;
+                int limit = Math.max(1, Math.min(250, call.getData().optInt("limit", 100)));
+                long afterId = call.getData().optLong("afterId", 0L);
                 String[] columns = { MediaStore.Audio.Media._ID, MediaStore.Audio.Media.DISPLAY_NAME,
                     MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST, MediaStore.Audio.Media.ALBUM,
                     MediaStore.Audio.Media.DURATION, MediaStore.Audio.Media.SIZE, MediaStore.Audio.Media.MIME_TYPE,
                     MediaStore.Audio.Media.DATE_ADDED };
-                for (String volume : volumes) {
+                JSArray tracks = new JSArray();
+                String nextVolume = null;
+                long nextAfterId = 0L;
+
+                if (!volumes.isEmpty()) {
+                    String volume = volumes.get(volumeIndex);
                     Uri collection = Build.VERSION.SDK_INT >= 29
                         ? MediaStore.Audio.Media.getContentUri(volume) : MediaStore.Audio.Media.EXTERNAL_CONTENT_URI;
-                    try (Cursor cursor = getContext().getContentResolver().query(collection, columns, null, null, null)) {
+                    String selection = MediaStore.Audio.Media._ID + " > ?";
+                    String[] selectionArgs = { String.valueOf(afterId) };
+                    String sortOrder = MediaStore.Audio.Media._ID + " ASC";
+                    try (Cursor cursor = getContext().getContentResolver().query(
+                            collection, columns, selection, selectionArgs, sortOrder)) {
                         if (cursor == null) throw new IllegalStateException("Android media library is unavailable");
-                        while (cursor.moveToNext()) {
+                        long lastId = afterId;
+                        while (tracks.length() < limit && cursor.moveToNext()) {
                             long id = cursor.getLong(0);
+                            lastId = id;
                             JSObject track = new JSObject();
                             track.put("id", "media-" + volume + "-" + id);
                             track.put("uri", ContentUris.withAppendedId(collection, id).toString());
@@ -126,14 +144,33 @@ public class MusicPlayerPlugin extends Plugin implements PlaybackManager.Listene
                             track.put("addedAt", cursor.getLong(8));
                             tracks.put(track);
                         }
+                        if (tracks.length() >= limit && cursor.moveToNext()) {
+                            // More rows remain in this volume; resume after the
+                            // last returned ID without skipping the extra row.
+                            nextVolume = volume;
+                            nextAfterId = lastId;
+                        } else if (volumeIndex + 1 < volumes.size()) {
+                            nextVolume = volumes.get(volumeIndex + 1);
+                            nextAfterId = 0L;
+                        }
                     }
                 }
+
                 JSObject result = new JSObject();
                 result.put("permission", "granted");
+                result.put("paged", true);
                 result.put("tracks", tracks);
                 JSArray scannedVolumes = new JSArray();
                 for (String volume : volumes) scannedVolumes.put(volume);
                 result.put("volumes", scannedVolumes);
+                if (nextVolume == null) {
+                    result.put("next", org.json.JSONObject.NULL);
+                } else {
+                    JSObject next = new JSObject();
+                    next.put("volume", nextVolume);
+                    next.put("afterId", nextAfterId);
+                    result.put("next", next);
+                }
                 call.resolve(result);
             } catch (Exception error) {
                 call.reject("Unable to scan Android audio: " + error.getMessage(), error);

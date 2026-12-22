@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Play,
   Pause,
@@ -36,7 +36,11 @@ export function SongList(p: SongListProps) {
   const [filter, setFilter] = useState("all");
   const [sort, setSort] = useState("added");
   const [menu, setMenu] = useState<string | null>(null);
+  const [visibleCount, setVisibleCount] = useState(100);
   const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    setVisibleCount(100);
+  }, [search, filter, sort, p.tracks.length]);
   useEffect(() => {
     const close = (event: PointerEvent) => {
       if (!(event.target as Element).closest(".track-menu-wrap")) setMenu(null);
@@ -51,25 +55,30 @@ export function SongList(p: SongListProps) {
       document.removeEventListener("keydown", escape);
     };
   }, []);
-  const filtered = p.tracks
-    .filter(
-      (t) =>
-        (!p.hiResOnlyFilter || t.isHiRes) &&
-        (filter !== "favorites" || p.favorites.includes(t.id)) &&
-        (filter === "all" || filter === "favorites" || t.format === filter) &&
-        `${t.title} ${t.artist} ${t.album}`
-          .toLowerCase()
-          .includes(search.toLowerCase().trim()),
-    )
-    .sort((a, b) =>
-      sort === "title"
-        ? a.title.localeCompare(b.title)
-        : sort === "artist"
-          ? a.artist.localeCompare(b.artist)
-          : sort === "duration"
-            ? b.duration - a.duration
-            : b.addedAt - a.addedAt,
-    );
+  const filtered = useMemo(
+    () =>
+      p.tracks
+        .filter(
+          (t) =>
+            (!p.hiResOnlyFilter || t.isHiRes) &&
+            (filter !== "favorites" || p.favorites.includes(t.id)) &&
+            (filter === "all" || filter === "favorites" || t.format === filter) &&
+            `${t.title} ${t.artist} ${t.album}`
+              .toLowerCase()
+              .includes(search.toLowerCase().trim()),
+        )
+        .sort((a, b) =>
+          sort === "title"
+            ? a.title.localeCompare(b.title)
+            : sort === "artist"
+              ? a.artist.localeCompare(b.artist)
+              : sort === "duration"
+                ? b.duration - a.duration
+                : b.addedAt - a.addedAt,
+        ),
+    [p.tracks, p.hiResOnlyFilter, filter, p.favorites, search, sort],
+  );
+  const visibleTracks = filtered.slice(0, visibleCount);
   return (
     <div className="library-table" ref={root}>
       <div className="library-toolbar">
@@ -153,7 +162,7 @@ export function SongList(p: SongListProps) {
           </p>
         </div>
       )}
-      {filtered.map((track, index) => {
+      {visibleTracks.map((track, index) => {
         const current = track.id === p.currentTrackId;
         const favorite = p.favorites.includes(track.id);
         return (
@@ -284,13 +293,21 @@ export function SongList(p: SongListProps) {
       })}
       <div className="table-footer">
         <span>
-          {filtered.length} tracks ·{" "}
+          Showing {visibleTracks.length} of {filtered.length} tracks ·{" "}
           {timeLabel(filtered.reduce((n, t) => n + t.duration, 0))} total
         </span>
         <span>
           <i /> {p.tracks.some((track) => track.storage === "cloud") ? "Local + cloud library" : "Available offline"}
         </span>
       </div>
+      {visibleTracks.length < filtered.length && (
+        <button
+          className="button-primary show-more-tracks"
+          onClick={() => setVisibleCount((count) => count + 100)}
+        >
+          Show more tracks
+        </button>
+      )}
     </div>
   );
 }

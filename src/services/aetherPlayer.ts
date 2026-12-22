@@ -30,8 +30,29 @@ export interface AndroidAudio {
   size: number; mimeType: string | null; addedAt: number;
 }
 
+export interface AndroidScanCursor {
+  volume: string;
+  afterId: number;
+}
+
+export interface AndroidScanResult {
+  permission: "granted" | "denied";
+  tracks?: AndroidAudio[];
+  volumes?: string[];
+  /** Native scans are paginated; older/test scan doubles may return one page. */
+  paged?: boolean;
+  next?: AndroidScanCursor | null;
+}
+
+export interface AndroidScanOptions {
+  requestPermission: boolean;
+  volume?: string;
+  afterId?: number;
+  limit?: number;
+}
+
 export interface AetherPlayerPlugin {
-  scanAudio(options: { requestPermission: boolean }): Promise<{ permission: "granted" | "denied"; tracks?: AndroidAudio[]; volumes?: string[] }>;
+  scanAudio(options: AndroidScanOptions): Promise<AndroidScanResult>;
 
   setQueue(options: {
     tracks: { id: string; title: string; artist: string; album: string; sourceUri?: string; audioUrl?: string; cloud?: boolean }[];
