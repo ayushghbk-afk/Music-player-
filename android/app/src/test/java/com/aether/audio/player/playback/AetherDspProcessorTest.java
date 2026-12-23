@@ -70,6 +70,23 @@ public class AetherDspProcessorTest {
         }
         assertEquals(0,p.getMeter().left,1e-8); assertTrue(p.getMeter().right>0.2);
     }
+    @Test public void pendingFormatChangeDoesNotReinterpretDrainingAudio() throws Exception {
+        AetherDspProcessor p=processor();
+        p.queueInput(tone(1024,0.4,0.4,0)); p.getOutput();
+
+        // Media3 can configure the next stream while the old stereo stream is
+        // still draining. The old input must retain its original frame layout.
+        p.configure(new AudioProcessor.AudioFormat(44100,1,C.ENCODING_PCM_16BIT));
+        p.queueInput(tone(1024,0.4,0.4,1024));
+        assertEquals(4096,p.getOutput().remaining());
+
+        p.flush();
+        ByteBuffer mono=ByteBuffer.allocateDirect(2048).order(ByteOrder.nativeOrder());
+        for(int i=0;i<1024;i++) mono.putShort((short)(0.4*Math.sin(2*Math.PI*220*i/44100)*32767));
+        mono.flip(); p.queueInput(mono);
+        assertEquals(4096,p.getOutput().remaining());
+    }
+
     @Test public void flushClearsStaleLevels() throws Exception {
         AetherDspProcessor p=processor(); p.queueInput(tone(2048,0.5,0.5,0)); p.getOutput();
         assertTrue(p.getMeter().peak>0); p.flush(); assertEquals(0,p.getMeter().peak,0);

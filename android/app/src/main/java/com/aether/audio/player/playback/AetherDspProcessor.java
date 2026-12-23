@@ -58,10 +58,9 @@ public final class AetherDspProcessor extends BaseAudioProcessor {
     }
     @Override protected AudioFormat onConfigure(AudioFormat input) throws AudioProcessor.UnhandledAudioFormatException {
         if (input.encoding != C.ENCODING_PCM_16BIT) throw new AudioProcessor.UnhandledAudioFormatException(input);
-        inputChannels=input.channelCount; channels=Math.max(2,inputChannels); sampleRate=input.sampleRate;
-        inputFrame=new double[channels]; frame=new double[channels]; previousFrame=new double[channels];
-        applied=null; current=null; previous=null;
-        return new AudioFormat(sampleRate,channels,input.encoding);
+        // Media3 may continue queuing the old stream until flush(). Do not replace
+        // the active format or DSP state here; that would reinterpret the old PCM.
+        return new AudioFormat(input.sampleRate,Math.max(2,input.channelCount),input.encoding);
     }
     private final class Bank {
         final Settings settings;
@@ -155,8 +154,15 @@ public final class AetherDspProcessor extends BaseAudioProcessor {
         }
     }
     @Override public void queueInput(ByteBuffer input) {
+        // A reset processor must not retain stale format-dependent arrays. Media3
+        // normally configures and flushes before queuing again; consuming and
+        // dropping input here keeps an invalid stale pipeline from crashing.
+        if(inputChannels<=0 || channels<=0 || inputFrame==null || frame==null || previousFrame==null) {
+            input.position(input.limit());
+            return;
+        }
         Settings settings=requested;
-        if(applied!=settings && (current==null || fadeRemaining==0)) {
+        if(current==null || (applied!=settings && fadeRemaining==0)) {
             // Keep the old delay state alive during the transition, instead of zeroing it mid-wave.
             previous=current; current=new Bank(settings,current); applied=settings;
             fadeLength=Math.max(1,sampleRate/50); fadeRemaining=fadeLength;
@@ -192,6 +198,31 @@ public final class AetherDspProcessor extends BaseAudioProcessor {
         if(count>0) meter=new Meter(Math.sqrt(sumLeft/count),Math.sqrt(sumRight/count),peak,overloaded);
         output.flip();
     }
-    @Override protected void onFlush() { applied=null; current=null; previous=null; meter=new Meter(0,0,0,false); }
+    @Override protected void onFlush() {
+        // BaseAudioProcessor has already applied the pending format to
+        // inputAudioFormat. This is the point where the old stream is finished
+        // and it is safe to allocate format-dependent frames and banks.
+        if(inputAudioFormat.sampleRate>0 && inputAudioFormat.channelCount>0) {
+            int nextInputChannels=inputAudioFormat.channelCount;
+            int nextChannels=Math.max(2,nextInputChannels);
+            int nextSampleRate=inputAudioFormat.sampleRate;
+            boolean formatChanged=inputChannels!=nextInputChannels || channels!=nextChannels
+                || sampleRate!=nextSampleRate;
+            if(formatChanged || inputFrame==null || frame==null || previousFrame==null) {
+                inputFrame=new double[nextChannels];
+                frame=new double[nextChannels];
+                previousFrame=new double[nextChannels];
+            }
+            inputChannels=nextInputChannels;
+            channels=nextChannels;
+            sampleRate=nextSampleRate;
+        } else {
+            inputChannels=0; channels=0; sampleRate=0;
+            inputFrame=null; frame=null; previousFrame=null;
+        }
+        applied=null; current=null; previous=null;
+        fadeRemaining=0; fadeLength=0;
+        meter=new Meter(0,0,0,false);
+    }
     @Override protected void onReset() { onFlush(); inputFrame=null; frame=null; previousFrame=null; }
 }
